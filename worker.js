@@ -3,12 +3,23 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
 
+    // 基础配置检查
+    if (!env.BOT_TOKEN) {
+      if (url.pathname !== "/") {
+        return Response.json({
+          ok: false,
+          error: "BOT_TOKEN_NOT_CONFIGURED"
+        }, { status: 500 });
+      }
+    }
+
     // 首页
     if (url.pathname === "/") {
       return Response.json({
         ok: true,
         project: "SafeXTM Poker",
-        status: "running"
+        status: "running",
+        version: "2.0"
       });
     }
 
@@ -16,88 +27,104 @@ export default {
     if (url.pathname === "/health") {
       return Response.json({
         ok: true,
-        status: "running"
+        status: "running",
+        project: "SafeXTM Poker"
       });
     }
 
-    // 验证机器人
+    // 机器人身份验证
     if (url.pathname === "/check-bot") {
-      if (!env.BOT_TOKEN) {
+      try {
+        const r = await fetch(
+          `https://api.safew.bot/bot${env.BOT_TOKEN}/getMe`
+        );
+
+        const d = await r.json();
+
+        return Response.json({
+          http_status: r.status,
+          ok: d.ok === true,
+          bot: d.result ? {
+            id: d.result.id,
+            username: d.result.username,
+            is_bot: d.result.is_bot
+          } : null,
+          error: d.description || null
+        });
+      } catch {
         return Response.json({
           ok: false,
-          error: "BOT_TOKEN_NOT_CONFIGURED"
-        });
+          error: "API_CONNECTION_FAILED"
+        }, { status: 502 });
       }
-
-      const r = await fetch(
-        `https://api.safew.bot/bot${env.BOT_TOKEN}/getMe`
-      );
-
-      const d = await r.json();
-
-      return Response.json({
-        http_status: r.status,
-        ok: d.ok === true,
-        bot: d.result || null,
-        error: d.description || null
-      });
     }
 
     // Webhook 设置页面
-    if (url.pathname === "/setup" && request.method === "GET") {
+    if (url.pathname === "/setup") {
       return new Response(`<!DOCTYPE html>
 <html lang="zh-CN">
+<head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>SafeXTM Webhook 设置</title>
-<body style="font-family:Arial;padding:25px">
-<h2>SafeXTM 机器人连接设置</h2>
-<p>请输入你在 Cloudflare 保存的 WEBHOOK_SECRET</p>
+<title>SafeXTM 设置</title>
+</head>
+<body style="font-family:Arial;padding:24px">
+<h2>♠ SafeXTM Poker</h2>
+<p>机器人 Webhook 管理</p>
 <input id="secret" type="password"
-placeholder="输入安全密钥"
+placeholder="输入 WEBHOOK_SECRET"
 style="width:100%;padding:12px;box-sizing:border-box">
-<button onclick="setup()"
-style="padding:12px;margin-top:15px">
-连接机器人
-</button>
-<pre id="result"></pre>
+<br><br>
+<button onclick="run('info')">检查 Webhook</button>
+<button onclick="run('set')">设置 / 更新 Webhook</button>
+<pre id="result" style="white-space:pre-wrap"></pre>
 <script>
-async function setup() {
+async function run(action) {
   const secret = document.getElementById("secret").value;
   const result = document.getElementById("result");
-  result.textContent = "正在连接...";
+  result.textContent = "正在执行...";
   try {
-    const r = await fetch("/setup-webhook", {
+    const r = await fetch("/webhook-admin", {
       method: "POST",
       headers: {"Content-Type":"application/json"},
-      body: JSON.stringify({secret})
+      body: JSON.stringify({secret, action})
     });
     const d = await r.json();
     result.textContent = JSON.stringify(d, null, 2);
   } catch(e) {
-    result.textContent = "连接失败，请稍后重试";
+    result.textContent = "请求失败，请检查网络";
   }
 }
 </script>
 </body>
 </html>`, {
         headers: {
-          "Content-Type": "text/html;charset=UTF-8"
+          "Content-Type": "text/html;charset=UTF-8",
+          "Cache-Control": "no-store"
         }
       });
     }
 
-    // 注册 Webhook
-    if (url.pathname === "/setup-webhook" &&
+    // Webhook 管理：检查或注册
+    if (url.pathname === "/webhook-admin" &&
         request.method === "POST") {
-      if (!env.BOT_TOKEN || !env.WEBHOOK_SECRET) {
+
+      if (!env.WEBHOOK_SECRET) {
         return Response.json({
           ok: false,
-          error: "MISSING_SECRET"
+          error: "WEBHOOK_SECRET_NOT_CONFIGURED"
         }, { status: 500 });
       }
 
-      const body = await request.json();
+      let body;
+      try {
+        body = await request.json();
+      } catch {
+        return Response.json({
+          ok: false,
+          error: "INVALID_JSON"
+        }, { status: 400 });
+      }
 
       if (body.secret !== env.WEBHOOK_SECRET) {
         return Response.json({
@@ -106,33 +133,86 @@ async function setup() {
         }, { status: 403 });
       }
 
-      const r = await fetch(
-        `https://api.safew.bot/bot${env.BOT_TOKEN}/setwebhook`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json"
-          },
-          body: JSON.stringify({
-            url: `${url.origin}/webhook`,
-            secret_token: env.WEBHOOK_SECRET,
-            allowed_updates: ["message"]
-          })
+      try {
+        // 先查询现有 Webhook
+        const infoResponse = await fetch(
+          `https://api.safew.bot/bot${env.BOT_TOKEN}/getWebhookInfo`
+        );
+
+        const info = await infoResponse.json();
+
+        if (!info.ok) {
+          return Response.json({
+            ok: false,
+            step: "getWebhookInfo",
+            error: info.description || "WEBHOOK_INFO_FAILED"
+          });
         }
-      );
 
-      const d = await r.json();
+        const current = info.result || {};
 
-      return Response.json({
-        ok: d.ok === true,
-        result: d.result ?? null,
-        error: d.description || null
-      });
+        // 只检查，不修改
+        if (body.action === "info") {
+          return Response.json({
+            ok: true,
+            action: "info",
+            current_url: current.url || "",
+            expected_url: `${url.origin}/webhook`,
+            pending_update_count:
+              current.pending_update_count ?? null,
+            last_error_message:
+              current.last_error_message || null,
+            url_matches:
+              current.url === `${url.origin}/webhook`
+          });
+        }
+
+        // 注册或更新 Webhook
+        if (body.action === "set") {
+          const expectedUrl = `${url.origin}/webhook`;
+
+          const setResponse = await fetch(
+            `https://api.safew.bot/bot${env.BOT_TOKEN}/setWebhook`,
+            {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json"
+              },
+              body: JSON.stringify({
+                url: expectedUrl,
+                secret_token: env.WEBHOOK_SECRET,
+                allowed_updates: ["message"]
+              })
+            }
+          );
+
+          const result = await setResponse.json();
+
+          return Response.json({
+            ok: result.ok === true,
+            expected_url: expectedUrl,
+            result: result.result ?? null,
+            error: result.description || null
+          });
+        }
+
+        return Response.json({
+          ok: false,
+          error: "UNKNOWN_ACTION"
+        }, { status: 400 });
+
+      } catch {
+        return Response.json({
+          ok: false,
+          error: "WEBHOOK_API_CONNECTION_FAILED"
+        }, { status: 502 });
+      }
     }
 
     // 接收群组消息
     if (url.pathname === "/webhook" &&
         request.method === "POST") {
+
       if (!env.WEBHOOK_SECRET ||
           request.headers.get(
             "X-Telegram-Bot-Api-Secret-Token"
@@ -142,13 +222,24 @@ async function setup() {
         });
       }
 
-      const update = await request.json();
+      let update;
+
+      try {
+        update = await request.json();
+      } catch {
+        return Response.json({
+          ok: false,
+          error: "INVALID_UPDATE"
+        }, { status: 400 });
+      }
+
       const message = update.message;
 
       if (!message || !message.chat) {
         return Response.json({ ok: true });
       }
 
+      // 不处理机器人自己发送的消息
       if (message.from?.is_bot) {
         return Response.json({ ok: true });
       }
@@ -156,45 +247,61 @@ async function setup() {
       const chatId = message.chat.id;
       const text = message.text || "";
 
-      let reply = "";
+      let reply;
 
-      if (text.startsWith("/start")) {
+      if (/^\/start(?:@\w+)?(?:\s|$)/i.test(text)) {
         reply =
           "♠️ 欢迎来到 SafeXTM Poker！\n\n" +
           "机器人已经连接成功！\n" +
-          "牌桌功能正在开发中。";
+          "牌桌功能正在开发中。\n\n" +
+          "输入 /help 查看帮助。";
+      } else if (/^\/help(?:@\w+)?(?:\s|$)/i.test(text)) {
+        reply =
+          "♠️ SafeXTM Poker 帮助\n\n" +
+          "/start - 开始使用\n" +
+          "/help - 查看帮助\n\n" +
+          "更多游戏功能即将开放。";
       } else {
         reply =
           "♠️ SafeXTM Poker\n\n" +
           "收到你的消息！\n" +
-          "机器人连接正常。\n" +
           "群组 Chat ID：" + chatId;
       }
 
-      const r = await fetch(
-        `https://api.safew.bot/bot${env.BOT_TOKEN}/sendmessage`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json"
-          },
-          body: JSON.stringify({
-            chat_id: chatId,
-            text: reply
-          })
+      try {
+        const sendResponse = await fetch(
+          `https://api.safew.bot/bot${env.BOT_TOKEN}/sendMessage`,
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
+              chat_id: chatId,
+              text: reply
+            })
+          }
+        );
+
+        const result = await sendResponse.json();
+
+        if (!result.ok) {
+          return Response.json({
+            ok: false,
+            error: result.description || "SEND_MESSAGE_FAILED"
+          }, { status: 502 });
         }
-      );
 
-      const d = await r.json();
+        return Response.json({
+          ok: true
+        });
 
-      if (!d.ok) {
+      } catch {
         return Response.json({
           ok: false,
-          error: d.description || "SEND_MESSAGE_FAILED"
+          error: "SEND_MESSAGE_CONNECTION_FAILED"
         }, { status: 502 });
       }
-
-      return Response.json({ ok: true });
     }
 
     return Response.json({

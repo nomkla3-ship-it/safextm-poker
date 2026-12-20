@@ -1,0 +1,193 @@
+
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SafeXTM Poker</title>
+<style>
+*{box-sizing:border-box}
+body{
+ margin:0;background:#101c19;color:white;
+ font-family:Arial,sans-serif;text-align:center;
+}
+header{
+ padding:16px;background:#07110e;
+ font-size:23px;font-weight:bold;
+}
+.info{padding:10px;color:#c5d9ce}
+.table{
+ position:relative;
+ margin:35px auto 25px;
+ width:94%;max-width:430px;height:390px;
+ background:radial-gradient(#16845b,#075038);
+ border:12px solid #76502f;
+ border-radius:48%;
+ display:flex;align-items:center;
+ justify-content:center;
+ box-shadow:0 8px 25px #0009;
+}
+.center{line-height:2}
+.cards{font-size:25px;letter-spacing:3px}
+.pot{color:#ffdf83;font-size:18px}
+.seat{
+ position:absolute;
+ background:#172e27;
+ border:1px solid #a8c3b3;
+ border-radius:12px;
+ padding:7px 9px;
+ min-width:75px;font-size:12px;
+}
+.s0{top:-24px;left:37%}
+.s1{top:35px;right:-20px}
+.s2{top:145px;right:-25px}
+.s3{bottom:30px;right:0}
+.s4{bottom:-25px;left:37%}
+.s5{bottom:30px;left:0}
+.s6{top:145px;left:-25px}
+.s7{top:35px;left:-20px}
+button{
+ background:#e9bd63;color:#222;
+ border:0;border-radius:10px;
+ padding:12px 16px;margin:5px;
+ font-weight:bold;font-size:15px;
+}
+button:active{transform:scale(.96)}
+.actions{padding:8px}
+.money{color:#f5d47b;font-size:19px}
+.status{padding:15px;color:#d8e9df}
+</style>
+</head>
+<body>
+
+<header>♠ SafeXTM Poker ♥</header>
+
+<div class="info">
+8人德州扑克 · 免费虚拟筹码
+</div>
+
+<div class="money">
+我的筹码：<span id="chips">1000</span>
+</div>
+
+<div class="table">
+
+<div class="center">
+<div>公共牌</div>
+<div class="cards" id="community">
+🂠 🂠 🂠 🂠 🂠
+</div>
+<div class="pot">
+底池：<span id="pot">0</span>
+</div>
+</div>
+
+<div class="seat s0">玩家1<br>1000</div>
+<div class="seat s1">玩家2<br>1000</div>
+<div class="seat s2">玩家3<br>1000</div>
+<div class="seat s3">玩家4<br>1000</div>
+<div class="seat s4">你<br><span id="seatChips">1000</span></div>
+<div class="seat s5">玩家6<br>1000</div>
+<div class="seat s6">玩家7<br>1000</div>
+<div class="seat s7">玩家8<br>1000</div>
+
+</div>
+
+<div>
+我的底牌
+<div class="cards" id="myCards">🂠 🂠</div>
+</div>
+
+<div class="actions">
+<button onclick="startGame()">开始新牌局</button>
+<button onclick="act('跟注')">跟注</button>
+<button onclick="act('加注')">加注</button>
+<button onclick="act('过牌')">过牌</button>
+<button onclick="act('弃牌')">弃牌</button>
+</div>
+
+<div class="status" id="status">
+欢迎来到 SafeXTM Poker
+</div>
+
+<script>
+let chips=1000;
+let pot=0;
+let started=false;
+
+const deck=[];
+const suits=["♠","♥","♦","♣"];
+const ranks=["A","K","Q","J","10","9","8","7","6","5","4","3","2"];
+
+function makeDeck(){
+ deck.length=0;
+ for(let s of suits){
+  for(let r of ranks){
+   deck.push(r+s);
+  }
+ }
+ for(let i=deck.length-1;i>0;i--){
+  let j=Math.floor(Math.random()*(i+1));
+  [deck[i],deck[j]]=[deck[j],deck[i]];
+ }
+}
+
+function startGame(){
+ if(chips<20){
+  document.getElementById("status").textContent="筹码不足";
+  return;
+ }
+ makeDeck();
+ pot=20;
+ chips-=20;
+ started=true;
+
+ document.getElementById("chips").textContent=chips;
+ document.getElementById("seatChips").textContent=chips;
+ document.getElementById("pot").textContent=pot;
+
+ document.getElementById("myCards").textContent=
+ deck.pop()+" "+deck.pop();
+
+ document.getElementById("community").textContent=
+ "🂠 🂠 🂠 🂠 🂠";
+
+ document.getElementById("status").textContent=
+ "新牌局开始！已发放你的底牌。";
+}
+
+function act(name){
+ if(!started){
+  document.getElementById("status").textContent=
+  "请先点击开始新牌局";
+  return;
+ }
+
+ if(name==="跟注"||name==="加注"){
+  let amount=name==="跟注"?20:40;
+  if(chips<amount){
+   document.getElementById("status").textContent=
+   "筹码不足";
+   return;
+  }
+  chips-=amount;
+  pot+=amount;
+  document.getElementById("chips").textContent=chips;
+  document.getElementById("seatChips").textContent=chips;
+  document.getElementById("pot").textContent=pot;
+ }
+
+ if(name==="弃牌"){
+  started=false;
+  document.getElementById("status").textContent=
+  "你已弃牌，点击开始新牌局继续。";
+  return;
+ }
+
+ document.getElementById("status").textContent=
+ "你选择了："+name+"。当前是单机原型。";
+}
+</script>
+
+</body>
+</html>

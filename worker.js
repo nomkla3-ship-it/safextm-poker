@@ -1,18 +1,29 @@
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
 
+    // 首页：检查后端
+    if (url.pathname === "/") {
+      return Response.json({
+        ok: true,
+        project: "SafeXTM Poker",
+        message: "SafeXTM Poker 后端已连接！"
+      });
+    }
+
+    // 检查机器人身份
     if (url.pathname === "/check-bot") {
       if (!env.BOT_TOKEN) {
         return Response.json({
           ok: false,
-          error: "未配置 BOT_TOKEN"
+          error: "BOT_TOKEN_NOT_CONFIGURED"
         }, { status: 500 });
       }
 
       try {
         const response = await fetch(
-          `https://api.safew.bot/${env.BOT_TOKEN}/getMe`
+          `https://api.safew.bot/bot${env.BOT_TOKEN}/getMe`
         );
 
         const data = await response.json();
@@ -20,18 +31,38 @@ export default {
         return Response.json({
           http_status: response.status,
           ok: data.ok === true,
-          username: data.result?.username || null,
-          is_bot: data.result?.is_bot ?? null,
-          error: data.description || data.message || null
+          bot: data.result
+            ? {
+                id: data.result.id,
+                username: data.result.username,
+                is_bot: data.result.is_bot
+              }
+            : null,
+          error: data.ok === true
+            ? null
+            : data.description || data.error_code || "UNKNOWN_ERROR"
         });
       } catch (error) {
         return Response.json({
           ok: false,
-          error: "请求接口失败，请检查网络或 API 服务"
+          error: "API_CONNECTION_FAILED"
         }, { status: 502 });
       }
     }
 
-    return new Response("SafeXTM Poker 后端已连接！");
+    // 测试服务状态
+    if (url.pathname === "/health") {
+      return Response.json({
+        ok: true,
+        status: "running",
+        project: "SafeXTM Poker"
+      });
+    }
+
+    // 未知地址
+    return Response.json({
+      ok: false,
+      error: "NOT_FOUND"
+    }, { status: 404 });
   }
 };
